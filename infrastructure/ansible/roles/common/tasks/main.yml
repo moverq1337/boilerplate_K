@@ -1,0 +1,60 @@
+---
+- name: Update apt cache and install base packages
+  ansible.builtin.apt:
+    update_cache: true
+    cache_valid_time: 3600
+    name:
+      - ca-certificates
+      - curl
+      - gnupg
+      - lsb-release
+      - ufw
+      - fail2ban
+      - htop
+      - jq
+      - unattended-upgrades
+    state: present
+
+- name: Ensure deploy user exists
+  ansible.builtin.user:
+    name: deploy
+    shell: /bin/bash
+    groups: sudo
+    append: true
+    create_home: true
+
+- name: Configure UFW default policies
+  community.general.ufw:
+    direction: incoming
+    policy: deny
+
+- name: Allow SSH, HTTP, and HTTPS through UFW
+  community.general.ufw:
+    rule: allow
+    port: "{{ item }}"
+    proto: tcp
+  loop:
+    - "22"
+    - "80"
+    - "443"
+
+- name: Enable UFW firewall
+  community.general.ufw:
+    state: enabled
+
+- name: Ensure fail2ban is enabled and running
+  ansible.builtin.service:
+    name: fail2ban
+    state: started
+    enabled: true
+
+- name: Apply basic kernel network tuning for high-throughput services
+  ansible.posix.sysctl:
+    name: "{{ item.key }}"
+    value: "{{ item.value }}"
+    sysctl_set: true
+    reload: true
+  loop:
+    - { key: "net.core.somaxconn", value: "4096" }
+    - { key: "vm.overcommit_memory", value: "1" }
+  ignore_errors: true

@@ -1,0 +1,16 @@
+http:
+  middlewares:
+    api-ratelimit:
+      rateLimit:
+        average: 100
+        burst: 200
+        period: 1m
+
+    security-headers:
+      headers:
+        frameDeny: true
+        contentTypeNosniff: true
+        browserXssFilter: true
+        referrerPolicy: "strict-origin-when-cross-origin"
+        customResponseHeaders:
+          X-Powered-By: ""

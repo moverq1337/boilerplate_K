@@ -1,0 +1,9 @@
+---
+- name: Full CRM provisioning and deployment
+  ansible.builtin.import_playbook: bootstrap.yml
+
+- name: Deploy CRM stack
+  ansible.builtin.import_playbook: deploy.yml
+
+- name: Configure PostgreSQL automated backups
+  ansible.builtin.import_playbook: backup.yml

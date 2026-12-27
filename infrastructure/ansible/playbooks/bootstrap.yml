@@ -1,0 +1,7 @@
+---
+- name: Bootstrap CRM host (OS hardening, firewall, Docker)
+  hosts: crm_servers
+  gather_facts: true
+  roles:
+    - role: common
+    - role: docker

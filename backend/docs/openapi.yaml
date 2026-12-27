@@ -1,0 +1,930 @@
+openapi: 3.0.3
+info:
+  title: PulseCRM API
+  version: 1.0.0
+  description: |
+    REST API бойлерплейта CRM-системы (Go + Gin + GORM + PostgreSQL + Redis + Kafka + YooKassa + SMTP).
+
+    Для авторизации выполните `POST /api/v1/auth/login` и вставьте `access_token` в кнопку **Authorize** (`Bearer <token>`).
+servers:
+  - url: /
+    description: Current host (Traefik / Local dev)
+
+tags:
+  - name: Health
+    description: Liveness и Readiness пробы
+  - name: Auth
+    description: Регистрация, вход, ротация JWT-токенов
+  - name: Users
+    description: Список пользователей и управление ролями (RBAC)
+  - name: Companies
+    description: Компании (клиенты)
+  - name: Contacts
+    description: Контакты и ЛПР
+  - name: Deals
+    description: Лиды, сделки и этапы воронки
+  - name: Tasks
+    description: Задачи и напоминания (Kafka)
+  - name: Activities
+    description: История активности (заметки, звонки, письма, встречи, системные события)
+  - name: Analytics
+    description: Дашборд и воронка (кэш в Redis)
+  - name: Payments
+    description: Оплаты и счета через ЮKassa
+  - name: Notifications
+    description: Отправка email через SMTP
+
+components:
+  securitySchemes:
+    BearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+
+  parameters:
+    PageParam:
+      name: page
+      in: query
+      schema:
+        type: integer
+        default: 1
+        minimum: 1
+    PageSizeParam:
+      name: page_size
+      in: query
+      schema:
+        type: integer
+        default: 20
+        minimum: 1
+        maximum: 100
+    SearchParam:
+      name: search
+      in: query
+      schema:
+        type: string
+    UUIDPathParam:
+      name: id
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+
+  schemas:
+    ErrorResponse:
+      type: object
+      properties:
+        error:
+          type: object
+          properties:
+            code:
+              type: string
+              example: invalid_input
+            message:
+              type: string
+              example: invalid input
+
+    Role:
+      type: string
+      enum: [admin, manager, viewer]
+
+    User:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        email: { type: string, format: email }
+        full_name: { type: string }
+        role: { $ref: "#/components/schemas/Role" }
+        is_active: { type: boolean }
+        created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
+
+    AuthTokens:
+      type: object
+      properties:
+        access_token: { type: string }
+        refresh_token: { type: string }
+        expires_in: { type: integer, example: 900 }
+
+    AuthResult:
+      type: object
+      properties:
+        user: { $ref: "#/components/schemas/User" }
+        tokens: { $ref: "#/components/schemas/AuthTokens" }
+
+    RegisterRequest:
+      type: object
+      required: [email, password, full_name]
+      properties:
+        email: { type: string, format: email, example: manager@crm.local }
+        password: { type: string, minLength: 8, example: Manager123! }
+        full_name: { type: string, minLength: 2, example: Мария Козлова }
+
+    LoginRequest:
+      type: object
+      required: [email, password]
+      properties:
+        email: { type: string, format: email, example: admin@crm.local }
+        password: { type: string, example: Admin123! }
+
+    RefreshRequest:
+      type: object
+      required: [refresh_token]
+      properties:
+        refresh_token: { type: string }
+
+    UpdateUserRequest:
+      type: object
+      properties:
+        role: { $ref: "#/components/schemas/Role" }
+        is_active: { type: boolean }
+        full_name: { type: string }
+
+    Company:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string }
+        industry: { type: string }
+        website: { type: string }
+        phone: { type: string }
+        address: { type: string }
+        notes: { type: string }
+        owner_id: { type: string, format: uuid }
+        owner_name: { type: string }
+        contacts_count: { type: integer }
+        deals_count: { type: integer }
+        created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
+
+    CompanyInput:
+      type: object
+      required: [name]
+      properties:
+        name: { type: string, example: Nordic Cloud Labs }
+        industry: { type: string, example: SaaS }
+        website: { type: string, example: https://nordiccloud.example }
+        phone: { type: string, example: "+7 495 100-20-30" }
+        address: { type: string }
+        notes: { type: string }
+        owner_id: { type: string, format: uuid, nullable: true }
+
+    Contact:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        first_name: { type: string }
+        last_name: { type: string }
+        email: { type: string }
+        phone: { type: string }
+        position: { type: string }
+        company_id: { type: string, format: uuid, nullable: true }
+        company_name: { type: string }
+        owner_id: { type: string, format: uuid }
+        owner_name: { type: string }
+        notes: { type: string }
+        created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
+
+    ContactInput:
+      type: object
+      required: [first_name]
+      properties:
+        first_name: { type: string, example: Елена }
+        last_name: { type: string, example: Волкова }
+        email: { type: string, format: email, example: e.volkova@nordiccloud.example }
+        phone: { type: string }
+        position: { type: string, example: VP of Operations }
+        company_id: { type: string, format: uuid, nullable: true }
+        owner_id: { type: string, format: uuid, nullable: true }
+        notes: { type: string }
+
+    PipelineStage:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string }
+        slug: { type: string }
+        position: { type: integer }
+        color: { type: string }
+        probability: { type: integer }
+        is_won: { type: boolean }
+        is_lost: { type: boolean }
+
+    Deal:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        title: { type: string }
+        amount: { type: number }
+        currency: { type: string, example: USD }
+        stage_id: { type: string, format: uuid }
+        stage: { $ref: "#/components/schemas/PipelineStage" }
+        status: { type: string, enum: [open, won, lost] }
+        probability: { type: integer }
+        expected_close_date: { type: string, format: date-time, nullable: true }
+        company_id: { type: string, format: uuid, nullable: true }
+        company_name: { type: string }
+        contact_id: { type: string, format: uuid, nullable: true }
+        contact_name: { type: string }
+        owner_id: { type: string, format: uuid }
+        owner_name: { type: string }
+        position: { type: integer }
+        description: { type: string }
+        created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
+
+    DealInput:
+      type: object
+      required: [title]
+      properties:
+        title: { type: string, example: Годовая лицензия Enterprise }
+        amount: { type: number, example: 48000 }
+        currency: { type: string, example: USD }
+        stage_id: { type: string, format: uuid, nullable: true }
+        probability: { type: integer, minimum: 0, maximum: 100, nullable: true }
+        expected_close_date: { type: string, format: date-time, nullable: true }
+        company_id: { type: string, format: uuid, nullable: true }
+        contact_id: { type: string, format: uuid, nullable: true }
+        owner_id: { type: string, format: uuid, nullable: true }
+        description: { type: string }
+
+    MoveDealStageRequest:
+      type: object
+      required: [stage_id]
+      properties:
+        stage_id: { type: string, format: uuid }
+        position: { type: integer, default: 0 }
+
+    Task:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        title: { type: string }
+        description: { type: string }
+        status: { type: string, enum: [todo, in_progress, done] }
+        priority: { type: string, enum: [low, medium, high] }
+        due_date: { type: string, format: date-time, nullable: true }
+        remind_at: { type: string, format: date-time, nullable: true }
+        reminder_sent: { type: boolean }
+        entity_type: { type: string, enum: [company, contact, deal], nullable: true }
+        entity_id: { type: string, format: uuid, nullable: true }
+        assignee_id: { type: string, format: uuid }
+        assignee_name: { type: string }
+        completed_at: { type: string, format: date-time, nullable: true }
+        created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
+
+    TaskInput:
+      type: object
+      required: [title]
+      properties:
+        title: { type: string, example: Позвонить клиенту по договору }
+        description: { type: string }
+        status: { type: string, enum: [todo, in_progress, done] }
+        priority: { type: string, enum: [low, medium, high] }
+        due_date: { type: string, format: date-time, nullable: true }
+        remind_at: { type: string, format: date-time, nullable: true }
+        entity_type: { type: string, enum: [company, contact, deal], nullable: true }
+        entity_id: { type: string, format: uuid, nullable: true }
+        assignee_id: { type: string, format: uuid, nullable: true }
+
+    Activity:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        type: { type: string, enum: [note, call, email, meeting, system] }
+        entity_type: { type: string, enum: [company, contact, deal] }
+        entity_id: { type: string, format: uuid }
+        title: { type: string }
+        body: { type: string }
+        author_id: { type: string, format: uuid }
+        author_name: { type: string }
+        created_at: { type: string, format: date-time }
+
+    ActivityInput:
+      type: object
+      required: [type, entity_type, entity_id]
+      properties:
+        type: { type: string, enum: [note, call, email, meeting] }
+        entity_type: { type: string, enum: [company, contact, deal] }
+        entity_id: { type: string, format: uuid }
+        title: { type: string }
+        body: { type: string }
+
+    Payment:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        deal_id: { type: string, format: uuid, nullable: true }
+        deal_title: { type: string }
+        contact_id: { type: string, format: uuid, nullable: true }
+        contact_email: { type: string }
+        provider: { type: string, example: yookassa }
+        external_id: { type: string }
+        amount: { type: number }
+        currency: { type: string, example: RUB }
+        status: { type: string, enum: [pending, waiting_for_capture, succeeded, canceled] }
+        confirmation_url: { type: string, format: uri }
+        description: { type: string }
+        paid_at: { type: string, format: date-time, nullable: true }
+        created_at: { type: string, format: date-time }
+
+    CreatePaymentRequest:
+      type: object
+      required: [amount]
+      properties:
+        deal_id: { type: string, format: uuid, nullable: true }
+        contact_id: { type: string, format: uuid, nullable: true }
+        amount: { type: number, minimum: 1, example: 48000 }
+        currency: { type: string, default: RUB, example: RUB }
+        description: { type: string, example: Оплата счета по сделке }
+        return_url: { type: string, format: uri }
+
+    SyncPaymentRequest:
+      type: object
+      properties:
+        status:
+          type: string
+          enum: [pending, waiting_for_capture, succeeded, canceled]
+          description: Используется для симуляции статуса в режиме YOOKASSA_MODE=mock
+
+    YooKassaWebhookRequest:
+      type: object
+      required: [event, object]
+      properties:
+        type: { type: string, example: notification }
+        event: { type: string, example: payment.succeeded }
+        object:
+          type: object
+          required: [id]
+          properties:
+            id: { type: string }
+            status: { type: string, enum: [pending, waiting_for_capture, succeeded, canceled] }
+
+    SendEmailRequest:
+      type: object
+      required: [to, subject, body]
+      properties:
+        to: { type: string, format: email, example: client@company.example }
+        subject: { type: string, example: Коммерческое предложение }
+        body: { type: string, example: Добрый день! Отправляем расчет по проекту. }
+        entity_type: { type: string, enum: [company, contact, deal], nullable: true }
+        entity_id: { type: string, format: uuid, nullable: true }
+
+    DashboardAnalytics:
+      type: object
+      properties:
+        total_deals: { type: integer }
+        open_deals: { type: integer }
+        won_deals: { type: integer }
+        lost_deals: { type: integer }
+        pipeline_value: { type: number }
+        won_revenue: { type: number }
+        conversion_rate: { type: number }
+        total_companies: { type: integer }
+        total_contacts: { type: integer }
+        open_tasks: { type: integer }
+        overdue_tasks: { type: integer }
+        funnel:
+          type: array
+          items:
+            type: object
+            properties:
+              stage_id: { type: string, format: uuid }
+              stage_name: { type: string }
+              slug: { type: string }
+              color: { type: string }
+              position: { type: integer }
+              deals_count: { type: integer }
+              total_amount: { type: number }
+        recent_activities:
+          type: array
+          items: { $ref: "#/components/schemas/Activity" }
+        upcoming_tasks:
+          type: array
+          items: { $ref: "#/components/schemas/Task" }
+
+paths:
+  /healthz:
+    get:
+      tags: [Health]
+      summary: Liveness probe
+      responses:
+        "200":
+          description: Service is alive
+
+  /readyz:
+    get:
+      tags: [Health]
+      summary: Readiness probe (PostgreSQL + Redis)
+      responses:
+        "200":
+          description: Service is ready
+        "503":
+          description: Dependency degraded
+
+  /api/v1/auth/register:
+    post:
+      tags: [Auth]
+      summary: Регистрация пользователя
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/RegisterRequest" }
+      responses:
+        "201":
+          description: Пользователь создан
+        "400":
+          description: Ошибка валидации
+        "409":
+          description: Email уже зарегистрирован
+
+  /api/v1/auth/login:
+    post:
+      tags: [Auth]
+      summary: Вход по email и паролю
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/LoginRequest" }
+      responses:
+        "200":
+          description: Успешная авторизация
+        "401":
+          description: Неверные учетные данные
+
+  /api/v1/auth/refresh:
+    post:
+      tags: [Auth]
+      summary: Обновление пары токенов (с ротацией refresh-токена в Redis)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/RefreshRequest" }
+      responses:
+        "200":
+          description: Новая пара токенов
+        "401":
+          description: Недействительный или отозванный refresh-токен
+
+  /api/v1/auth/logout:
+    post:
+      tags: [Auth]
+      summary: Выход и отзыв refresh-токена
+      requestBody:
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/RefreshRequest" }
+      responses:
+        "204":
+          description: Сессия завершена
+
+  /api/v1/auth/me:
+    get:
+      tags: [Auth]
+      security: [{ BearerAuth: [] }]
+      summary: Профиль текущего пользователя
+      responses:
+        "200":
+          description: Текущий пользователь
+        "401":
+          description: Требуется авторизация
+
+  /api/v1/users:
+    get:
+      tags: [Users]
+      security: [{ BearerAuth: [] }]
+      summary: Список пользователей
+      parameters:
+        - $ref: "#/components/parameters/PageParam"
+        - $ref: "#/components/parameters/PageSizeParam"
+        - $ref: "#/components/parameters/SearchParam"
+      responses:
+        "200":
+          description: Страница пользователей
+
+  /api/v1/users/{id}:
+    patch:
+      tags: [Users]
+      security: [{ BearerAuth: [] }]
+      summary: Изменение роли или статуса пользователя (только admin)
+      parameters:
+        - $ref: "#/components/parameters/UUIDPathParam"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/UpdateUserRequest" }
+      responses:
+        "200":
+          description: Пользователь обновлен
+        "403":
+          description: Недостаточно прав
+
+  /api/v1/companies:
+    get:
+      tags: [Companies]
+      security: [{ BearerAuth: [] }]
+      summary: Список компаний
+      parameters:
+        - $ref: "#/components/parameters/PageParam"
+        - $ref: "#/components/parameters/PageSizeParam"
+        - $ref: "#/components/parameters/SearchParam"
+        - name: industry
+          in: query
+          schema: { type: string }
+      responses:
+        "200":
+          description: Страница компаний
+    post:
+      tags: [Companies]
+      security: [{ BearerAuth: [] }]
+      summary: Создать компанию
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/CompanyInput" }
+      responses:
+        "201":
+          description: Компания создана
+
+  /api/v1/companies/{id}:
+    get:
+      tags: [Companies]
+      security: [{ BearerAuth: [] }]
+      summary: Получить компанию по ID
+      parameters:
+        - $ref: "#/components/parameters/UUIDPathParam"
+      responses:
+        "200": { description: Компания }
+        "404": { description: Не найдена }
+    put:
+      tags: [Companies]
+      security: [{ BearerAuth: [] }]
+      summary: Обновить компанию
+      parameters:
+        - $ref: "#/components/parameters/UUIDPathParam"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/CompanyInput" }
+      responses:
+        "200": { description: Обновлено }
+    delete:
+      tags: [Companies]
+      security: [{ BearerAuth: [] }]
+      summary: Удалить компанию (soft delete)
+      parameters:
+        - $ref: "#/components/parameters/UUIDPathParam"
+      responses:
+        "204": { description: Удалено }
+
+  /api/v1/contacts:
+    get:
+      tags: [Contacts]
+      security: [{ BearerAuth: [] }]
+      summary: Список контактов
+      parameters:
+        - $ref: "#/components/parameters/PageParam"
+        - $ref: "#/components/parameters/PageSizeParam"
+        - $ref: "#/components/parameters/SearchParam"
+        - name: company_id
+          in: query
+          schema: { type: string, format: uuid }
+      responses:
+        "200": { description: Страница контактов }
+    post:
+      tags: [Contacts]
+      security: [{ BearerAuth: [] }]
+      summary: Создать контакт
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ContactInput" }
+      responses:
+        "201": { description: Контакт создан }
+
+  /api/v1/contacts/{id}:
+    get:
+      tags: [Contacts]
+      security: [{ BearerAuth: [] }]
+      summary: Получить контакт по ID
+      parameters:
+        - $ref: "#/components/parameters/UUIDPathParam"
+      responses:
+        "200": { description: Контакт }
+    put:
+      tags: [Contacts]
+      security: [{ BearerAuth: [] }]
+      summary: Обновить контакт
+      parameters:
+        - $ref: "#/components/parameters/UUIDPathParam"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ContactInput" }
+      responses:
+        "200": { description: Обновлено }
+    delete:
+      tags: [Contacts]
+      security: [{ BearerAuth: [] }]
+      summary: Удалить контакт
+      parameters:
+        - $ref: "#/components/parameters/UUIDPathParam"
+      responses:
+        "204": { description: Удалено }
+
+  /api/v1/deals/stages:
+    get:
+      tags: [Deals]
+      security: [{ BearerAuth: [] }]
+      summary: Список этапов воронки продаж
+      responses:
+        "200": { description: Этапы воронки }
+
+  /api/v1/deals:
+    get:
+      tags: [Deals]
+      security: [{ BearerAuth: [] }]
+      summary: Список сделок
+      parameters:
+        - $ref: "#/components/parameters/PageParam"
+        - $ref: "#/components/parameters/PageSizeParam"
+        - $ref: "#/components/parameters/SearchParam"
+        - name: stage_id
+          in: query
+          schema: { type: string, format: uuid }
+        - name: status
+          in: query
+          schema: { type: string, enum: [open, won, lost] }
+      responses:
+        "200": { description: Страница сделок }
+    post:
+      tags: [Deals]
+      security: [{ BearerAuth: [] }]
+      summary: Создать сделку
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/DealInput" }
+      responses:
+        "201": { description: Сделка создана }
+
+  /api/v1/deals/{id}:
+    get:
+      tags: [Deals]
+      security: [{ BearerAuth: [] }]
+      summary: Получить сделку по ID
+      parameters:
+        - $ref: "#/components/parameters/UUIDPathParam"
+      responses:
+        "200": { description: Сделка }
+    put:
+      tags: [Deals]
+      security: [{ BearerAuth: [] }]
+      summary: Обновить сделку
+      parameters:
+        - $ref: "#/components/parameters/UUIDPathParam"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/DealInput" }
+      responses:
+        "200": { description: Обновлено }
+    delete:
+      tags: [Deals]
+      security: [{ BearerAuth: [] }]
+      summary: Удалить сделку
+      parameters:
+        - $ref: "#/components/parameters/UUIDPathParam"
+      responses:
+        "204": { description: Удалено }
+
+  /api/v1/deals/{id}/stage:
+    patch:
+      tags: [Deals]
+      security: [{ BearerAuth: [] }]
+      summary: Переместить сделку на другой этап воронки
+      parameters:
+        - $ref: "#/components/parameters/UUIDPathParam"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/MoveDealStageRequest" }
+      responses:
+        "200": { description: Этап обновлен, событие отправлено в Kafka }
+
+  /api/v1/tasks:
+    get:
+      tags: [Tasks]
+      security: [{ BearerAuth: [] }]
+      summary: Список задач
+      parameters:
+        - $ref: "#/components/parameters/PageParam"
+        - $ref: "#/components/parameters/PageSizeParam"
+        - name: status
+          in: query
+          schema: { type: string, enum: [todo, in_progress, done] }
+        - name: priority
+          in: query
+          schema: { type: string, enum: [low, medium, high] }
+        - name: assignee_id
+          in: query
+          schema: { type: string, format: uuid }
+        - name: overdue
+          in: query
+          schema: { type: boolean }
+      responses:
+        "200": { description: Страница задач }
+    post:
+      tags: [Tasks]
+      security: [{ BearerAuth: [] }]
+      summary: Создать задачу (с опциональным напоминанием через Kafka + SMTP)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/TaskInput" }
+      responses:
+        "201": { description: Задача создана }
+
+  /api/v1/tasks/{id}:
+    get:
+      tags: [Tasks]
+      security: [{ BearerAuth: [] }]
+      summary: Получить задачу по ID
+      parameters:
+        - $ref: "#/components/parameters/UUIDPathParam"
+      responses:
+        "200": { description: Задача }
+    put:
+      tags: [Tasks]
+      security: [{ BearerAuth: [] }]
+      summary: Обновить задачу
+      parameters:
+        - $ref: "#/components/parameters/UUIDPathParam"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/TaskInput" }
+      responses:
+        "200": { description: Обновлено }
+    delete:
+      tags: [Tasks]
+      security: [{ BearerAuth: [] }]
+      summary: Удалить задачу
+      parameters:
+        - $ref: "#/components/parameters/UUIDPathParam"
+      responses:
+        "204": { description: Удалено }
+
+  /api/v1/tasks/{id}/status:
+    patch:
+      tags: [Tasks]
+      security: [{ BearerAuth: [] }]
+      summary: Быстро сменить статус задачи
+      parameters:
+        - $ref: "#/components/parameters/UUIDPathParam"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [status]
+              properties:
+                status: { type: string, enum: [todo, in_progress, done] }
+      responses:
+        "200": { description: Статус обновлен }
+
+  /api/v1/activities:
+    get:
+      tags: [Activities]
+      security: [{ BearerAuth: [] }]
+      summary: Лента активности
+      parameters:
+        - $ref: "#/components/parameters/PageParam"
+        - $ref: "#/components/parameters/PageSizeParam"
+        - name: entity_type
+          in: query
+          schema: { type: string, enum: [company, contact, deal] }
+        - name: entity_id
+          in: query
+          schema: { type: string, format: uuid }
+      responses:
+        "200": { description: Страница записей активности }
+    post:
+      tags: [Activities]
+      security: [{ BearerAuth: [] }]
+      summary: Добавить запись в историю (заметка / звонок / письмо / встреча)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ActivityInput" }
+      responses:
+        "201": { description: Запись добавлена }
+
+  /api/v1/analytics/dashboard:
+    get:
+      tags: [Analytics]
+      security: [{ BearerAuth: [] }]
+      summary: Сводная аналитика дашборда (кэшируется в Redis)
+      responses:
+        "200":
+          description: Метрики, воронка, ближайшие задачи и последняя активность
+
+  /api/v1/payments:
+    get:
+      tags: [Payments]
+      security: [{ BearerAuth: [] }]
+      summary: Список платежей ЮKassa
+      parameters:
+        - $ref: "#/components/parameters/PageParam"
+        - $ref: "#/components/parameters/PageSizeParam"
+        - name: deal_id
+          in: query
+          schema: { type: string, format: uuid }
+        - name: status
+          in: query
+          schema: { type: string, enum: [pending, waiting_for_capture, succeeded, canceled] }
+      responses:
+        "200": { description: Страница платежей }
+    post:
+      tags: [Payments]
+      security: [{ BearerAuth: [] }]
+      summary: Выставить счет и получить ссылку на оплату ЮKassa
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/CreatePaymentRequest" }
+      responses:
+        "201": { description: Платеж создан }
+
+  /api/v1/payments/{id}:
+    get:
+      tags: [Payments]
+      security: [{ BearerAuth: [] }]
+      summary: Получить платеж по ID
+      parameters:
+        - $ref: "#/components/parameters/UUIDPathParam"
+      responses:
+        "200": { description: Платеж }
+
+  /api/v1/payments/{id}/sync:
+    post:
+      tags: [Payments]
+      security: [{ BearerAuth: [] }]
+      summary: Синхронизировать статус с ЮKassa (или симулировать в mock-режиме)
+      parameters:
+        - $ref: "#/components/parameters/UUIDPathParam"
+      requestBody:
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/SyncPaymentRequest" }
+      responses:
+        "200": { description: Обновленный платеж }
+
+  /api/v1/webhooks/yookassa:
+    post:
+      tags: [Payments]
+      summary: Webhook-уведомления от ЮKassa
+      parameters:
+        - name: X-Webhook-Secret
+          in: header
+          required: false
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/YooKassaWebhookRequest" }
+      responses:
+        "200": { description: Уведомление обработано }
+        "401": { description: Неверный секрет webhook }
+
+  /api/v1/notifications/email:
+    post:
+      tags: [Notifications]
+      security: [{ BearerAuth: [] }]
+      summary: Отправить email через SMTP (с опциональной записью в ленту сущности)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/SendEmailRequest" }
+      responses:
+        "200": { description: Письмо отправлено }

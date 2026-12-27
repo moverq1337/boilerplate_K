@@ -1,0 +1,6 @@
+---
+- name: Configure automated PostgreSQL backups and retention
+  hosts: crm_servers
+  gather_facts: true
+  roles:
+    - role: pg_backup

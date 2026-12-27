@@ -1,0 +1,13 @@
+# Copy this file to vault.yml and encrypt with:
+#   ansible-vault encrypt inventories/production/group_vars/vault.yml
+vault_postgres_password: "replace-with-strong-db-password"
+vault_redis_password: "replace-with-strong-redis-password"
+vault_jwt_access_secret: "replace-with-32-plus-char-random-access-secret"
+vault_jwt_refresh_secret: "replace-with-32-plus-char-random-refresh-secret"
+vault_yookassa_shop_id: "123456"
+vault_yookassa_secret_key: "live_replace_with_yookassa_secret_key"
+vault_yookassa_webhook_secret: "replace-with-webhook-secret"
+vault_smtp_username: "smtp-user"
+vault_smtp_password: "replace-with-smtp-password"
+vault_registry_username: "github-user"
+vault_registry_token: "ghp_replace_with_ghcr_token"

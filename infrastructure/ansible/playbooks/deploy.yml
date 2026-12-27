@@ -1,0 +1,6 @@
+---
+- name: Deploy PulseCRM stack (Traefik + Go API + React + Postgres + Redis + Kafka)
+  hosts: crm_servers
+  gather_facts: true
+  roles:
+    - role: crm_app

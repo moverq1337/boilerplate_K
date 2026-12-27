@@ -1,0 +1,25 @@
+# Environment
+.env
+.env.local
+.env.*.local
+
+# Go
+backend/bin/
+backend/tmp/
+backend/coverage.out
+*.exe
+*.test
+*.out
+
+# Node / Frontend
+frontend/node_modules/
+frontend/dist/
+frontend/coverage/
+frontend/.vite/
+
+# IDE & OS
+.DS_Store
+.idea/
+.vscode/*
+!.vscode/extensions.json
+*.log

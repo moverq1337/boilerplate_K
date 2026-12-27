@@ -1,0 +1,17 @@
+crm_env: production
+crm_domain: crm.example.com
+crm_acme_email: ops@example.com
+crm_app_dir: /opt/crm
+crm_image_registry: ghcr.io/your-org/crm-boilerplate
+crm_image_tag: latest
+
+crm_postgres_user: crm
+crm_postgres_db: crm_db
+crm_yookassa_mode: live
+crm_yookassa_api_url: https://api.yookassa.ru/v3
+crm_smtp_enabled: true
+crm_smtp_host: smtp.example.com
+crm_smtp_port: 587
+crm_smtp_from: noreply@crm.example.com
+crm_smtp_use_tls: true
+crm_backup_retention_days: 14

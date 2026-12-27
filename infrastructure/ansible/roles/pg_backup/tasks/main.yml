@@ -1,0 +1,24 @@
+---
+- name: Ensure PostgreSQL backup directory exists
+  ansible.builtin.file:
+    path: /var/backups/crm-postgres
+    state: directory
+    owner: root
+    group: root
+    mode: "0750"
+
+- name: Install PostgreSQL backup script
+  ansible.builtin.template:
+    src: pg-backup.sh.j2
+    dest: /usr/local/bin/crm-pg-backup.sh
+    owner: root
+    group: root
+    mode: "0750"
+
+- name: Schedule daily PostgreSQL backup at 03:15 UTC
+  ansible.builtin.cron:
+    name: "PulseCRM daily PostgreSQL backup"
+    minute: "15"
+    hour: "3"
+    user: root
+    job: "/usr/local/bin/crm-pg-backup.sh >> /var/log/crm-pg-backup.log 2>&1"
