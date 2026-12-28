@@ -1,11 +1,11 @@
 # PulseCRM - Production-Ready CRM Boilerplate
 
-Стартовый шаблон для построения CRM-систем на базе **Go (Gin + GORM + Clean Architecture)** и **React (TypeScript + Tailwind CSS + Feature-Sliced Design)** с полным инфраструктурным контуром: **PostgreSQL**, **Redis**, **Kafka (KRaft)**, **Traefik v3**, **Docker Compose** и **GitHub Actions CI/CD**.
+Стартовый шаблон для построения CRM-систем на базе **Go (Gin + GORM + Clean Architecture)** и **React (TypeScript + Tailwind CSS + Feature-Sliced Design)** с полным инфраструктурным контуром: **PostgreSQL**, **Redis**, **Kafka (KRaft)**, **MinIO (S3)**, **Traefik v3**, **Docker Compose** и **GitHub Actions CI/CD**.
 
 ## Стек и архитектура
 
 ### Backend (`backend/` - Clean Architecture)
-- **Go 1.24 + Gin + GORM**
+- **Go 1.25 + Gin + GORM**
 - `internal/domain` - чистые сущности, RBAC-матрица, доменные ошибки, события и порты (без зависимостей от фреймворков и БД)
 - `internal/usecase` - бизнес-логика, валидация, запись системной истории активности, публикация событий в Kafka и инвалидация кэша
 - `internal/infrastructure` - адаптеры PostgreSQL/GORM, Redis (кэш аналитики + хранилище и ротация refresh-токенов), Kafka producer/consumer (топики `crm.events` и `crm.reminders`), YooKassa API v3 (плюс mock-режим для локальной разработки), SMTP mailer (STARTTLS/TLS), JWT/bcrypt, slog
@@ -24,6 +24,7 @@
 - **PostgreSQL 16** - основное хранилище (плюс референсная SQL-миграция в `backend/migrations/`)
 - **Redis 7** - кэш дашборда и хранение/отзыв refresh-токенов
 - **Apache Kafka 3.9 (KRaft)** - шина доменных событий (`deal.created`, `deal.stage_changed`, `task.completed`, `task.reminder_due`, `payment.succeeded`) без ZooKeeper
+- **MinIO (`moverq/minio-legacy:v1.0`)** - S3-совместимое объектное хранилище с полноценной legacy Admin Console (`:9000` S3 API, `:9001` базовый UI, `:9002` полная админка) и автосозданием бакета `crm-uploads` через `minio-init`
 - **Mailpit (dev compose)** - локальный SMTP-сервер (`:1025`) и веб-интерфейс (`http://localhost:8025`) для просмотра исходящих писем
 - **Ansible (`infrastructure/ansible/`)** - playbooks и роли (`common`, `docker`, `crm_app`, `pg_backup`) для bootstrap серверов, прод-деплоя с Let's Encrypt и бэкапов PostgreSQL
 
@@ -45,6 +46,7 @@ make up
 После запуска:
 - **CRM UI + API (через Traefik):** `http://localhost`
 - **Swagger UI (OpenAPI 3.0):** `http://localhost/swagger/` (`http://localhost/swagger/openapi.yaml`)
+- **MinIO Admin Console (полная админка):** `http://localhost:9002` (S3 API на `http://localhost:9000`, базовый UI на `http://localhost:9001`, логин/пароль из `.env`: `minioadmin` / `minioadmin123`)
 - **Traefik Dashboard:** `http://localhost:8081`
 
 ### Демо-аккаунты (создаются автоматически при `SEED_ON_STARTUP=true`)
@@ -57,7 +59,7 @@ make up
 ## Локальная разработка (hot-reload)
 
 ```bash
-# 1. Поднять Postgres, Redis и Kafka
+# 1. Поднять Postgres, Redis, Kafka, MinIO и Mailpit
 make infra-up
 
 # 2. В первом терминале запустить Go API (с автомиграцией и сидом)

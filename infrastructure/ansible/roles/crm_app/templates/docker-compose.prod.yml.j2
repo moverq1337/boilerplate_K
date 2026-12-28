@@ -69,6 +69,42 @@ services:
     networks:
       - crm_net
 
+  minio:
+    image: moverq/minio-legacy:v1.0
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      MINIO_CERTS_DIR: /etc/minio/certs
+      MINIO_API_PORT: "9000"
+      MINIO_CONSOLE_PORT: "9001"
+      MINIO_ADMIN_CONSOLE_PORT: "9002"
+      CONSOLE_MINIO_REGION: "${MINIO_REGION}"
+    volumes:
+      - minio_data:/data
+    healthcheck:
+      test: ["CMD-SHELL", "curl -sf http://localhost:9000/minio/health/live || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 10s
+    networks:
+      - crm_net
+
+  minio-init:
+    image: moverq/minio-legacy:v1.0
+    env_file: .env
+    depends_on:
+      minio:
+        condition: service_healthy
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - >
+        mc alias set local http://minio:9000 "$$MINIO_ROOT_USER" "$$MINIO_ROOT_PASSWORD" &&
+        mc mb --ignore-existing "local/$$MINIO_BUCKET"
+    restart: "no"
+    networks:
+      - crm_net
+
   backend:
     image: "${CRM_IMAGE_REGISTRY}/backend:${CRM_IMAGE_TAG}"
     restart: unless-stopped
@@ -77,12 +113,19 @@ services:
       DATABASE_URL: "postgres://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB}?sslmode=disable"
       REDIS_ADDR: "redis:6379"
       KAFKA_BROKERS: "kafka:9092"
+      S3_ENDPOINT: "http://minio:9000"
+      S3_ACCESS_KEY: "${MINIO_ROOT_USER}"
+      S3_SECRET_KEY: "${MINIO_ROOT_PASSWORD}"
+      S3_BUCKET: "${MINIO_BUCKET}"
+      S3_REGION: "${MINIO_REGION}"
     depends_on:
       postgres:
         condition: service_healthy
       redis:
         condition: service_healthy
       kafka:
+        condition: service_healthy
+      minio:
         condition: service_healthy
     labels:
       - "traefik.enable=true"
@@ -115,6 +158,7 @@ volumes:
   pg_data:
   redis_data:
   kafka_data:
+  minio_data:
 
 networks:
   crm_net:

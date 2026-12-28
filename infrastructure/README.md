@@ -1,6 +1,6 @@
 # Infrastructure (Ansible)
 
-Папка содержит Ansible playbooks и роли для подготовки серверов, деплоя стека PulseCRM (Traefik + HTTPS Let's Encrypt + Go API + React + Postgres + Redis + Kafka) и регулярного резервного копирования PostgreSQL.
+Папка содержит Ansible playbooks и роли для подготовки серверов, деплоя стека PulseCRM (Traefik + HTTPS Let's Encrypt + Go API + React + Postgres + Redis + Kafka + MinIO) и регулярного резервного копирования PostgreSQL.
 
 ## Структура
 

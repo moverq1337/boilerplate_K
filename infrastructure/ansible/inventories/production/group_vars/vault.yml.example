@@ -2,6 +2,10 @@
 #   ansible-vault encrypt inventories/production/group_vars/vault.yml
 vault_postgres_password: "replace-with-strong-db-password"
 vault_redis_password: "replace-with-strong-redis-password"
+vault_minio_root_user: "minioadmin"
+vault_minio_root_password: "replace-with-strong-minio-password"
+vault_minio_console_pbkdf_passphrase: "replace-with-32-char-random-passphrase"
+vault_minio_console_pbkdf_salt: "replace-with-48-char-random-console-salt-value00"
 vault_jwt_access_secret: "replace-with-32-plus-char-random-access-secret"
 vault_jwt_refresh_secret: "replace-with-32-plus-char-random-refresh-secret"
 vault_yookassa_shop_id: "123456"

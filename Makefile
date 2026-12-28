@@ -5,7 +5,7 @@ help:
 	@echo "  make up            - Build and start full stack via Docker Compose (Traefik on http://localhost)"
 	@echo "  make down          - Stop full stack"
 	@echo "  make logs          - Follow Docker Compose logs"
-	@echo "  make infra-up      - Start Postgres, Redis, Kafka for local development"
+	@echo "  make infra-up      - Start Postgres, Redis, Kafka, MinIO, Mailpit for local development"
 	@echo "  make infra-down    - Stop local dev infrastructure"
 	@echo "  make dev-backend   - Run Go API locally"
 	@echo "  make dev-frontend  - Run Vite dev server locally"

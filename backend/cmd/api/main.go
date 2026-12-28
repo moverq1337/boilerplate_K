@@ -106,6 +106,10 @@ func main() {
 		log.Info("yookassa gateway initialized in MOCK mode")
 	}
 
+	if cfg.S3Enabled {
+		log.Info("s3/minio object storage configured", "endpoint", cfg.S3Endpoint, "bucket", cfg.S3Bucket, "region", cfg.S3Region)
+	}
+
 	// 5. Repositories & Security
 	tokenManager := security.NewJWTManager(cfg.JWTAccessSecret, cfg.JWTRefreshSecret, cfg.JWTAccessTTL, cfg.JWTRefreshTTL)
 	userRepo := postgres.NewUserRepository(db)

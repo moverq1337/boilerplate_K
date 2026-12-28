@@ -46,6 +46,16 @@ type Config struct {
 	SMTPPassword string
 	SMTPFrom     string
 	SMTPUseTLS   bool
+
+	// S3 / MinIO object storage
+	S3Enabled   bool
+	S3Endpoint  string
+	S3PublicURL string
+	S3AccessKey string
+	S3SecretKey string
+	S3Bucket    string
+	S3Region    string
+	S3UseSSL    bool
 }
 
 func Load() (*Config, error) {
@@ -92,6 +102,14 @@ func Load() (*Config, error) {
 		SMTPPassword:          getEnv("SMTP_PASSWORD", ""),
 		SMTPFrom:              getEnv("SMTP_FROM", "noreply@crm.local"),
 		SMTPUseTLS:            getEnvBool("SMTP_USE_TLS", false),
+		S3Enabled:             getEnvBool("S3_ENABLED", false),
+		S3Endpoint:            getEnv("S3_ENDPOINT", "http://localhost:9000"),
+		S3PublicURL:           getEnv("S3_PUBLIC_URL", "http://localhost:9000"),
+		S3AccessKey:           getEnv("S3_ACCESS_KEY", getEnv("MINIO_ROOT_USER", "minioadmin")),
+		S3SecretKey:           getEnv("S3_SECRET_KEY", getEnv("MINIO_ROOT_PASSWORD", "minioadmin123")),
+		S3Bucket:              getEnv("S3_BUCKET", getEnv("MINIO_BUCKET", "crm-uploads")),
+		S3Region:              getEnv("S3_REGION", getEnv("MINIO_REGION", "us-east-1")),
+		S3UseSSL:              getEnvBool("S3_USE_SSL", false),
 	}
 
 	if cfg.AppEnv == "production" {

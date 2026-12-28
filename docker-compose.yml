@@ -80,13 +80,63 @@ services:
     networks:
       - crm_net
 
+  minio:
+    # Uses explicit v1.0 tag (no :latest on Docker Hub) and default CMD /usr/bin/start.sh
+    # (do not set `command: server /data ...`, image has no ENTRYPOINT).
+    # MINIO_CERTS_DIR is placed outside /data so start.sh does not pollute the storage dir.
+    image: moverq/minio-legacy:v1.0
+    restart: unless-stopped
+    ports:
+      - "${MINIO_API_PORT:-9000}:9000"
+      - "${MINIO_CONSOLE_PORT:-9001}:9001"
+      - "${MINIO_ADMIN_CONSOLE_PORT:-9002}:9002"
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER:-minioadmin}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:-minioadmin123}
+      MINIO_REGION: ${MINIO_REGION:-us-east-1}
+      CONSOLE_MINIO_REGION: ${MINIO_REGION:-us-east-1}
+      MINIO_CERTS_DIR: /etc/minio/certs
+      MINIO_API_PORT: "9000"
+      MINIO_CONSOLE_PORT: "9001"
+      MINIO_ADMIN_CONSOLE_PORT: "9002"
+      CONSOLE_PBKDF_PASSPHRASE: ${MINIO_CONSOLE_PBKDF_PASSPHRASE:-change-me-minio-console-passphrase-32}
+      CONSOLE_PBKDF_SALT: ${MINIO_CONSOLE_PBKDF_SALT:-change-me-minio-console-salt-48-characters-dev00}
+    volumes:
+      - minio_data:/data
+    healthcheck:
+      test: ["CMD-SHELL", "curl -sf http://localhost:9000/minio/health/live || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 10s
+    networks:
+      - crm_net
+
+  minio-init:
+    image: moverq/minio-legacy:v1.0
+    depends_on:
+      minio:
+        condition: service_healthy
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER:-minioadmin}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:-minioadmin123}
+      MINIO_BUCKET: ${MINIO_BUCKET:-crm-uploads}
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - >
+        mc alias set local http://minio:9000 "$$MINIO_ROOT_USER" "$$MINIO_ROOT_PASSWORD" &&
+        mc mb --ignore-existing "local/$$MINIO_BUCKET"
+    restart: "no"
+    networks:
+      - crm_net
+
   backend:
     build:
       context: ./backend
       dockerfile: Dockerfile
     restart: unless-stopped
     environment:
-      APP_ENV: ${APP_ENV:-production}
+      APP_ENV: ${APP_ENV:-development}
       APP_PORT: 8080
       LOG_LEVEL: ${LOG_LEVEL:-info}
       AUTO_MIGRATE: ${AUTO_MIGRATE:-true}
@@ -101,6 +151,14 @@ services:
       KAFKA_TOPIC_EVENTS: ${KAFKA_TOPIC_EVENTS:-crm.events}
       KAFKA_TOPIC_REMINDERS: ${KAFKA_TOPIC_REMINDERS:-crm.reminders}
       KAFKA_CONSUMER_GROUP: ${KAFKA_CONSUMER_GROUP:-crm-backend-group}
+      S3_ENABLED: ${S3_ENABLED:-true}
+      S3_ENDPOINT: http://minio:9000
+      S3_PUBLIC_URL: ${S3_PUBLIC_URL:-http://localhost:9000}
+      S3_ACCESS_KEY: ${MINIO_ROOT_USER:-minioadmin}
+      S3_SECRET_KEY: ${MINIO_ROOT_PASSWORD:-minioadmin123}
+      S3_BUCKET: ${MINIO_BUCKET:-crm-uploads}
+      S3_REGION: ${MINIO_REGION:-us-east-1}
+      S3_USE_SSL: ${S3_USE_SSL:-false}
       JWT_ACCESS_SECRET: ${JWT_ACCESS_SECRET:-change-me-access-secret-min-32-chars-dev}
       JWT_REFRESH_SECRET: ${JWT_REFRESH_SECRET:-change-me-refresh-secret-min-32-chars-dev}
       JWT_ACCESS_TTL: ${JWT_ACCESS_TTL:-15m}
@@ -125,6 +183,8 @@ services:
       redis:
         condition: service_healthy
       kafka:
+        condition: service_healthy
+      minio:
         condition: service_healthy
     labels:
       - "traefik.enable=true"
@@ -165,6 +225,7 @@ volumes:
   pg_data:
   redis_data:
   kafka_data:
+  minio_data:
 
 networks:
   crm_net:
